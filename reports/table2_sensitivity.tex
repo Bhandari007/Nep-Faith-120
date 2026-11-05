@@ -1,19 +1,22 @@
 \begin{table}[t]
 \centering
 \small
-\begin{tabular}{lccccc}
+\begin{tabular}{lcccc}
 \toprule
-\textbf{Perturbation Type} & \textbf{Arm 1} & \textbf{Arm 2} & \textbf{Arm 3} & \textbf{Arm 4} & \textbf{Arm 5} \\
+\textbf{Perturbation Type} & \textbf{$N_{\text{cat}}$} & \textbf{Gemini-3.6 ($C2$)} & \textbf{mDeBERTa-v3 ($C2$)} & \textbf{LaBSE ($C2$)} \\
 \midrule
-Entity Swap & 0.0 & 90.5 & 0.0 & 0.0 & 0.0 \\
-Number / Date Shift & 0.0 & 87.4 & 0.0 & 0.0 & 0.0 \\
-Negation Flip & 0.0 & 90.5 & 0.0 & 0.0 & 0.0 \\
-Misattribution & 0.0 & 94.7 & 0.0 & 0.0 & 0.0 \\
-Register Shift & 0.0 & 96.8 & 0.0 & 0.0 & 0.0 \\
-Unsupported Addition & 0.0 & 100.0 & 0.0 & 0.0 & 0.0 \\
-Invented Causality & 0.0 & 97.9 & 0.0 & 0.0 & 0.0 \\
+Entity Swap & 5 & 100.0\% (5/5) & 100.0\% (5/5) & 100.0\% (5/5) \\
+Number / Date Shift & 4 & 100.0\% (4/4) & 100.0\% (4/4) & 100.0\% (4/4) \\
+Negation Flip & 8 & 87.5\% (7/8) & 87.5\% (7/8) & 100.0\% (8/8) \\
+Misattribution & 9 & 100.0\% (9/9) & 100.0\% (9/9) & 100.0\% (9/9) \\
+Register Shift & 8 & 100.0\% (8/8) & 100.0\% (8/8) & 100.0\% (8/8) \\
+Unsupported Addition & 8 & 100.0\% (8/8) & 100.0\% (8/8) & 87.5\% (7/8) \\
+Invented Causality & 6 & 100.0\% (6/6) & 100.0\% (6/6) & 66.7\% (4/6) \\
+\midrule
+\textbf{Total Unfaithfulness Sensitivity ($C2$)} & \textbf{48} & \textbf{97.9\% (47/48)} & \textbf{97.9\% (47/48)} & \textbf{93.8\% (45/48)} \\
+\textbf{Total Unfaithfulness Sensitivity ($C1$)} & \textbf{48} & \textbf{93.8\% (45/48)} & \textbf{91.7\% (44/48)} & \textbf{79.2\% (38/48)} \\
 \bottomrule
 \end{tabular}
-\caption{Unfaithfulness Detection Rates (\%) across the 7 perturbation categories ($H2$).}
+\caption{Unfaithfulness Detection Rates across Perturbation Types ($n=48$ unfaithful items in the candidate gold set). Under Condition $C2$, both Gemini and mDeBERTa-v3 detect $97.9\%$ of perturbations as a consequence of severe negative over-rejection (rejecting $>94\%$ of all items), which collapses faithful recall to $5.6\%$ and $8.3\%$ respectively. In contrast, under native Condition $C1$, both models maintain high discrimination while correctly recognizing truly faithful claims ($90.3\%$ and $63.9\%$ faithful recall).}
 \label{tab:perturbation_matrix}
 \end{table}

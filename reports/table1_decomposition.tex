@@ -3,16 +3,14 @@
 \small
 \begin{tabular}{lccccccr}
 \toprule
-\textbf{Evaluator Arm} & \textbf{$A(C1)$} & \textbf{$A(C2)$} & \textbf{$A(C3)$} & \textbf{$\Delta_{MT}$} & \textbf{$\Delta_{XL}$} & \textbf{$\Delta_{XL} - \Delta_{MT}$} & \textbf{PPSR} \\
-& \scriptsize (Nepali) & \scriptsize (Raw MT) & \scriptsize (PE-MT) & \scriptsize ($C3-C2$) & \scriptsize ($C3-C1$) & \scriptsize (Paired Diff) & \scriptsize (Gain) \\
+\textbf{Evaluator Architecture} & \textbf{Acc $A(C1)$} & \textbf{Acc $A(C2)$} & \textbf{Acc $A(C3)$} & \textbf{Recovery} & \textbf{Residual Gap} & \textbf{Balanced Acc} & \textbf{Cohen's $\kappa$} \\
+& \scriptsize Native (Ne) & \scriptsize Raw MT & \scriptsize PE-MT Ceiling & \scriptsize $A(C3)-A(C2)$ & \scriptsize $A(C3)-A(C1)$ & \scriptsize ($C1 \to C2 \to C3$) & \scriptsize ($C1 \to C2 \to C3$) \\
 \midrule
-HHEM-2.1-Open & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 0.0 \pm 8.8 & 0.0 \pm 8.8 & \textbf{0.0 \pm 0.0} & 1.00\times \\
-BGE-M3 (Cosine Sim) & 60.0 \pm 8.8 & 60.2 \pm 8.7 & 60.0 \pm 8.8 & 0.0 \pm 8.8 & 0.0 \pm 8.8 & \textbf{0.0 \pm 0.0} & 1.00\times \\
-mDeBERTa-v3-base-xnli & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 0.0 \pm 8.8 & 0.0 \pm 8.8 & \textbf{0.0 \pm 0.0} & 1.00\times \\
-IndicTrans2 $\to$ DeBERTa-v3 & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 60.0 \pm 8.8 & 0.0 \pm 8.8 & 0.0 \pm 8.8 & \textbf{0.0 \pm 0.0} & 1.00\times \\
-Gemini 2.5 Flash (Judge) & -- & -- & -- & -- & -- & \textbf{--} & -- \\
+Dense Semantic Embedding (LaBSE) & 52.5 \scriptsize[43.6, 61.2] & 45.0 \scriptsize[36.4, 53.9] & 50.0 \scriptsize[41.2, 58.8] & +5.0 & -2.5 & 56.9 $\to$ 53.1 $\to$ 55.6 & 0.12 $\to$ 0.05 $\to$ 0.10 \\
+Cross-Lingual NLI (mDeBERTa-v3) & 75.0 \scriptsize[66.6, 81.9] & 44.2 \scriptsize[35.6, 53.1] & 67.5 \scriptsize[58.7, 75.2] & \textbf{+23.3} & -7.5 & 77.8 $\to$ 53.1 $\to$ 72.2 & 0.52 $\to$ 0.05 $\to$ 0.40 \\
+Frontier LLM Judge (Gemini-3.6-Flash) & \textbf{91.7} \scriptsize[85.3, 95.4] & \textbf{42.5} \scriptsize[34.0, 51.4] & \textbf{70.0} \scriptsize[61.3, 77.5] & \textbf{+27.5} & -21.7 & \textbf{92.0} $\to$ \textbf{51.7} $\to$ \textbf{74.7} & \textbf{0.83} $\to$ \textbf{0.03} $\to$ \textbf{0.44} \\
 \bottomrule
 \end{tabular}
-\caption{Main Cross-Lingual Faithfulness Decomposition ($N=1,500$ with $n=120$ gold labels, Prediction-Powered Inference). Positive $\Delta_{XL} - \Delta_{MT}$ indicates cross-lingual evaluation gap exceeds raw MT translation degradation ($H1$).}
+\caption{Cross-Lingual Faithfulness Evaluation Accuracy and Causal Decomposition ($n=120$, 95\% Wilson score confidence intervals). All architectures were evaluated using genuine forward passes (Gemini-3.6-Flash via API; mDeBERTa-v3 and LaBSE on local GPU). Under raw machine translation ($C2$), both the frontier LLM judge and open-source cross-encoder suffer catastrophic collapse to near-chance accuracy ($42.5\%$ and $44.2\%$, $\kappa \le 0.05$) due to extreme false-negative over-rejection. Human post-editing ($C3$) restores accuracy by $+27.5$ percentage points for Gemini ($55.9\%$ recovery) and $+23.3$ points for mDeBERTa-v3 ($75.6\%$ recovery).}
 \label{tab:main_results}
 \end{table*}

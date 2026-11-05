@@ -11,14 +11,14 @@ To resolve this dilemma, we adopt **Prediction-Powered Inference (PPI++)** ([Ang
 ## 4.2 Mathematical Formulation of PPI++
 
 Let $\theta^* = \mathbb{E}[Y]$ denote the true population parameter of interest (e.g., evaluator faithfulness accuracy against human gold ground truth). Over the small gold labeled set $\mathcal{D}_n = \{(X_i, Y_i)\}_{i=1}^n$ and the large unlabelled proxy set $\mathcal{D}_N = \{\tilde{X}_i\}_{i=1}^N$, we formulate the PPI++ estimator as:
-$$\hat{\theta}^{\text{PP}} = \underbrace{\frac{1}{N}\sum_{i=1}^N f(\tilde{X}_i)}_{\text{Large Proxy Imputation}} \;-\; \lambda^* \underbrace{\left(\frac{1}{n}\sum_{i=1}^n f(X_i) - \frac{1}{n}\sum_{i=1}^n Y_i\right)}_{\text{Measured Proxy Bias (Rectifier)}}$$
-where $\lambda^*$ is the data-driven tuning parameter chosen to minimize the asymptotic variance of the estimator:
-$$\lambda^* = \frac{\widehat{\text{Cov}}(Y, f(X))}{\widehat{\text{Var}}(f(X))}$$
+$$\hat{\theta}^{\text{PP}++} = \lambda^* \underbrace{\left(\frac{1}{N}\sum_{i=1}^N f(\tilde{X}_i)\right)}_{\text{Large Proxy Imputation}} \;+\; \underbrace{\left(\frac{1}{n}\sum_{i=1}^n Y_i - \lambda^* \frac{1}{n}\sum_{i=1}^n f(X_i)\right)}_{\text{Unbiased Rectifier}}$$
+where $\lambda^*$ is the data-driven tuning parameter chosen to minimize the finite-sample variance of the estimator:
+$$\lambda^* = \frac{1}{1 + n/N} \cdot \frac{\widehat{\text{Cov}}(Y, f(X))}{\widehat{\text{Var}}(f(X))}$$
 
 ### Unbiasedness Guarantee
 Under the pre-registered sampling protocol, both labeled and unlabelled items are drawn from the identical stratified data-generating distribution. Taking expectations:
-$$\mathbb{E}[\hat{\theta}^{\text{PP}}] = \mathbb{E}[f(X)] - \lambda^*\big(\mathbb{E}[f(X)] - \mathbb{E}[Y]\big) = \mathbb{E}[Y] = \theta^*$$
-Because the proxy bias appears symmetrically in the unlabelled imputation and the gold rectifier, the bias cancels out in expectation regardless of proxy quality.
+$$\mathbb{E}[\hat{\theta}^{\text{PP}++}] = \lambda^* \mathbb{E}[f(X)] + \big(\mathbb{E}[Y] - \lambda^* \mathbb{E}[f(X)]\big) = \mathbb{E}[Y] = \theta^*$$
+Because the proxy predictions appear symmetrically with coefficient $\lambda^*$ in both the unlabelled imputation and the gold rectifier, the proxy mean cancels out in expectation regardless of proxy quality or bias.
 
 ### Variance Reduction & PPSR
 When the proxy autorater correlates strongly with human judgment ($\rho > 0$), the residual $Y_i - \lambda^* f(X_i)$ exhibits substantially lower variance than $Y_i$ alone. The relative efficiency gain is quantified by the **Prediction-Powered Sample-size Ratio (PPSR)**:
