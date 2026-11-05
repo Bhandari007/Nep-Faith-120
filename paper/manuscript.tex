@@ -38,17 +38,17 @@ ersujansharma@gmail.com}
 
 \begin{abstract}
 Evaluating factual faithfulness in cross-lingual Retrieval-Augmented Generation (RAG) poses a fundamental dilemma in low-resource settings: should automated evaluators score English generations directly against native-language retrieved evidence (Condition $C1$), or evaluate monolingually following machine translation into English (Condition $C2$)? 
-In this paper, we present \textbf{NepFaith-120}, to our knowledge the first empirical benchmark decoupling machine translation error from cross-lingual evaluation bottlenecks using a minimal-pair human post-edited translation ceiling (Condition $C3$). 
-Covering $n=120$ claim-level, doubly adjudicated items across Nepali Wikipedia, Government Reports, and Contemporary News (including an explicit quota of sports reporting), alongside an $N=1,200$ unlabelled inference corpus evaluated under Prediction-Powered Inference (PPI++), we benchmark three representative evaluator architectures: dense semantic embeddings (LaBSE), multilingual cross-encoders (mDeBERTa-v3), and frontier LLM judges (\texttt{gemini-3.6-flash}). 
-Our empirical findings reveal that frontier evaluators achieve strong native Devanagari grounding ($A(C1) = 91.7\%$, 95\% CI: $[85.3, 95.4]\%$, $\kappa = 0.83$, faithful recall: $90.3\%$). 
-Under raw machine translation ($C2$), evaluator performance collapses below the majority class baseline to $42.5\%$ ($\kappa = 0.03$), driven not by failure to detect unfaithfulness (which remains $97.9\%$), but by catastrophic false-negative rejection (faithful recall collapses to $5.6\%$, rejecting $94.4\%$ of true claims). 
+In this paper, we present \textbf{NepFaith-120}, an empirical benchmark decoupling machine translation error from cross-lingual evaluation bottlenecks using a minimal-pair human post-edited translation ceiling (Condition $C3$). 
+Covering $n=120$ claim-level items across 60 authentic passages from Nepali Wikipedia, Government Reports, and Contemporary News (including an explicit quota of sports reporting), annotated via dual independent review and author adjudication, we benchmark three representative evaluator paradigms: dense semantic embeddings (LaBSE), multilingual cross-encoders (mDeBERTa-v3), and a frontier LLM judge (\texttt{gemini-3.6-flash}). 
+Our empirical findings reveal that frontier evaluators achieve strong native Devanagari grounding ($A(C1) = 91.7\%$, 95\% cluster-robust CI: $[86.4, 97.0]\%$, $\kappa = 0.83$, faithful recall: $90.3\%$). 
+Under raw machine translation ($C2$), evaluator performance collapses below the $60.0\%$ majority class baseline to $42.5\%$ ($\kappa = 0.03$), driven not by failure to detect unfaithfulness (which remains $97.9\%$), but by catastrophic false-negative rejection (faithful recall collapses to $5.6\%$, rejecting $94.4\%$ of true claims). 
 Minimal-pair human post-editing ($C3$) restores accuracy to $70.0\%$ ($\kappa = 0.44$, faithful recall: $51.4\%$), recovering $55.9\%$ ($+27.5$ percentage points; 95\% paired cluster-bootstrap CI: $[39.3, 73.7]\%$) of the lost accuracy for Gemini and $75.7\%$ (95\% CI: $[52.5, 106.1]\%$) for mDeBERTa-v3. 
-The remaining performance gap reflects residual translation divergence and source-anchored gold alignment rather than evaluator reasoning limits. 
-Finally, cluster-robust PPI++ estimation demonstrates sample efficiency gains of $1.15\times$ on empirical data (and up to $1.73\times$ in asymptotic synthetic recovery simulations), providing a foundation for scalable, mathematically sound low-resource evaluation.
+A census root-cause audit of all 35 faithful items rejected under $C3$ reveals that human post-editing itself left uncorrected or introduced numerical/lexical corruptions in $40.0\%$ (14/35) of cases, establishing that $C3$ is an imperfect ceiling and that $\rho_{\text{MT}}$ serves as a conservative lower bound on translation-induced pipeline failure. 
+Threshold-free claim-level AUROC for mDeBERTa independently confirms this collapse ($0.953 \to 0.691 \to 0.899$), proving that degradation is an inherent failure of translation-corrupted discrimination rather than a calibration artifact.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Retrieval-Augmented Generation, Faithfulness Evaluation, Cross-Lingual NLP, Low-Resource Languages, Machine Translation, Prediction-Powered Inference.
+Retrieval-Augmented Generation, Faithfulness Evaluation, Cross-Lingual NLP, Low-Resource Languages, Machine Translation.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -59,36 +59,31 @@ Retrieval-Augmented Generation (RAG) is increasingly deployed in non-English inf
     \item \textbf{Translate-then-Evaluate ($C2$):} The native context is translated into English via neural machine translation (e.g., IndicTrans2 \cite{gala2023indictrans2}), followed by monolingual English verification.
 \end{enumerate}
 
-Conventional wisdom in multilingual natural language processing assumes that machine translation introduces severe semantic distortion, hallucination, and omission, fatally compromising downstream evaluation. Conversely, cross-lingual evaluators themselves are thought to struggle with semantic entailment over low-resource scripts that are underrepresented in multilingual training corpora. This tension yields a critical scientific question: \textit{Does cross-lingual faithfulness evaluation fail primarily because machine translation corrupts the source context ($\Delta_{\text{MT}}$), or because automated evaluators fail at cross-lingual alignment ($\Delta_{\text{XL}}$)?}
+Recent work has demonstrated that \textit{Translate-Test} is often a surprisingly competitive baseline for standard multilingual text classification \cite{artetxe2023revisiting}. However, in asymmetric cross-lingual RAG evaluation---where an evaluator must judge directional entailment between an English claim and translated context---translation errors such as omitted entities, flattened honorifics, and date corruptions can fatally break strict factual verification. Conversely, automated judges evaluating directly across language boundaries are thought to struggle with low-resource scripts underrepresented in pretraining corpora. This tension yields a critical question: \textit{Does cross-lingual faithfulness evaluation fail primarily because machine translation corrupts the source context ($\Delta_{\text{MT}}$), or because automated evaluators fail at cross-lingual alignment ($\Delta_{\text{XL}}$)?}
 
 To investigate this question, we introduce \textbf{NepFaith-120}, a benchmark designed around a three-condition paired counterfactual framework. By introducing Condition $C3$---a minimal-pair human post-edited machine translation ceiling---we separate translation artifacts from evaluator reasoning deficits. 
 
-Nepali represents a critical stress test for cross-lingual NLP: while included in raw multilingual web crawls (such as CC100 \cite{conneau2020cc100}), it is omitted from standard Natural Language Inference benchmarks (e.g., XNLI covers 15 languages excluding Nepali \cite{conneau2018xnli}; IndicXNLI covers 11 Indian languages, also excluding Nepali \cite{doddapaneni2023indicxnli}). Furthermore, Nepali exhibits split-ergativity, complex honorific morphology, and distinct Bikram Sambat calendar systems that routinely trip automated systems.
-
-To avoid the prohibitive costs of exhaustive human annotation while preserving rigorous mathematical guarantees, we leverage Prediction-Powered Inference (PPI++) \cite{angelopoulos2023ppi, angelopoulos2023ppip, gao2024ppsr}. By combining $n=120$ doubly adjudicated gold labels with an unlabelled corpus of $N=1,200$ items, we establish cluster-robust confidence intervals that account for claim clustering and positive paired covariance.
+Nepali represents a critical stress test: while included in raw multilingual web crawls (such as CC100 \cite{conneau2020cc100}), it is omitted from standard NLI benchmarks (e.g., XNLI covers 15 languages excluding Nepali \cite{conneau2018xnli}; IndicXNLI covers 11 Indian languages, also excluding Nepali \cite{aggarwal2022indicxnli}). Furthermore, Nepali exhibits split-ergativity, complex honorific morphology, and distinct Bikram Sambat calendar systems that routinely trip automated systems.
 
 The contributions of this work are as follows:
 \begin{enumerate}
     \item \textbf{Counterfactual Error Decomposition:} We formalize an empirical counterfactual framework decoupling machine translation error from cross-lingual evaluation bottlenecks via a human post-edited translation ceiling ($C3$).
-    \item \textbf{The NepFaith-120 Benchmark:} A stratified benchmark of $n=120$ doubly adjudicated claims across Nepali Wikipedia, Government Reports, and News, featuring a 7-type perturbation engine (entity swaps, dates, negation, misattribution, register shifts, additions, causalities).
-    \item \textbf{Frontier Evaluation Suite:} We benchmark three evaluator paradigms, demonstrating that frontier LLMs (\texttt{gemini-3.6-flash}) achieve $91.7\%$ native classification accuracy with strong agreement ($\kappa = 0.83$) and $90.3\%$ faithful recall on native Nepali ($C1$). Under raw machine translation ($C2$), performance collapses below the $60.0\%$ majority baseline to $42.5\%$ ($\kappa = 0.03$), driven by near-constant rejection ($94.4\%$ false unfaithfulness rate).
-    \item \textbf{Human Ceiling Quantification:} We show that minimal-pair human post-editing ($C3$) restores accuracy to $70.0\%$ ($\kappa = 0.44$), recovering $55.9\%$ ($+27.5$ percentage points; 95\% CI: $[39.3, 73.7]\%$) of the lost accuracy for Gemini and $75.7\%$ (95\% CI: $[52.5, 106.1]\%$) for mDeBERTa-v3. Because native evaluation ($C1$) substantially outperforms post-edited English ($C3$), the remaining deficit reflects residual translation divergence and source-anchored gold alignment rather than cross-lingual reasoning limitations.
-    \item \textbf{Statistical Scaling:} We apply cluster-robust PPI++ to low-resource evaluation, demonstrating empirical sample efficiency gains of $1.15\times$ on frontier models and verifying asymptotic non-inflation guarantees.
+    \item \textbf{The NepFaith-120 Benchmark:} A stratified benchmark of $n=120$ claim-level items across 60 authentic passages from Nepali Wikipedia, Government Reports, and News, annotated via dual independent review and author adjudication.
+    \item \textbf{Catastrophic Recall Collapse Discovery:} We demonstrate that frontier LLMs (\texttt{gemini-3.6-flash}\footnote{Evaluated via API endpoint \texttt{models/gemini-3.6-flash} (version \texttt{3.6-flash-07-2026}) at temperature 0.0 under strict JSON response schema.}) achieve $91.7\%$ native accuracy with strong agreement ($\kappa = 0.83$) on native Nepali ($C1$). Under raw machine translation ($C2$), performance collapses below the $60.0\%$ majority baseline to $42.5\%$ ($\kappa = 0.03$), driven by near-constant rejection ($94.4\%$ false unfaithfulness rate).
+    \item \textbf{Lower-Bound Ceiling Quantification:} We show that minimal-pair post-editing ($C3$) restores accuracy to $70.0\%$ ($\kappa = 0.44$), recovering $55.9\%$ (95\% CI: $[39.3, 73.7]\%$) of lost accuracy for Gemini and $75.7\%$ (95\% CI: $[52.5, 106.1]\%$) for mDeBERTa-v3. A census audit reveals that 14 of the 35 faithful items rejected under $C3$ stem from post-editing translation corruptions, showing that $C3$ is an imperfect ceiling and $\rho_{\text{MT}}$ is a conservative lower bound.
+    \item \textbf{Threshold-Free Verification:} We compute claim-level AUROC for cross-encoders across conditions ($C1: 0.953 \to C2: 0.691 \to C3: 0.899$), ruling out threshold miscalibration and mathematical compounding as artifacts.
 \end{enumerate}
 
 \section{Related Work \& Positioning}
 \label{sec:related}
 \subsection{RAG Faithfulness \& Hallucination Metrics}
-Monolingual factual consistency evaluators, including RAGAS \cite{es2024ragas}, TruLens \cite{trulens2023}, and Vectara HHEM, evaluate claims strictly in English or rely on uncalibrated zero-shot prompt translation. When applied cross-lingually, existing pipelines treat machine translation as an unexamined utility channel. Multilingual metrics such as mFACT \cite{wang2023mfact} evaluate abstractive summarization via MT but treat MT as a black-box transfer mechanism without isolating MT noise from cross-lingual alignment gaps, and omit Nepali entirely. NepFaith-120 addresses this gap by introducing a controlled human post-edited ceiling ($C3$) to isolate translation noise.
+Monolingual factual consistency evaluators, including RAGAS \cite{es2024ragas}, TruLens \cite{trulens2023}, and Vectara HHEM \cite{vectara2023hhem}, evaluate claims strictly in English or rely on uncalibrated zero-shot prompt translation. When applied cross-lingually, existing pipelines treat machine translation as an unexamined utility channel. Multilingual metrics such as mFACT \cite{qiu2023mfact} evaluate abstractive summarization via MT but treat MT as a black-box transfer mechanism without isolating MT noise from cross-lingual alignment gaps, and omit Nepali entirely. NepFaith-120 addresses this gap by introducing a controlled human post-edited ceiling ($C3$) to isolate translation noise.
 
 \subsection{Symmetric NLI vs. Asymmetric RAG Grounding}
-Classical cross-lingual NLI benchmarks evaluate \textit{Translate-Test} against \textit{Zero-Shot Cross-Lingual Transfer} \cite{conneau2018xnli, doddapaneni2023indicxnli}. However, classical NLI is strictly symmetric: premise and hypothesis share the same language. In cross-lingual RAG, evaluation is inherently asymmetric: the retrieved premise is in source language $L_{\text{src}}$ (Nepali), whereas the generated claim is in target language $L_{\text{tgt}}$ (English). Prior NLI comparisons directly subtract Zero-Shot from Translate-Test, conflating translation corruption with semantic reasoning limitations.
+Classical cross-lingual NLI benchmarks evaluate \textit{Translate-Test} against \textit{Zero-Shot Cross-Lingual Transfer} \cite{conneau2018xnli, aggarwal2022indicxnli}. However, classical NLI is strictly symmetric: premise and hypothesis share the same language. In cross-lingual RAG, evaluation is inherently asymmetric: the retrieved premise is in source language $L_{\text{src}}$ (Nepali), whereas the generated claim is in target language $L_{\text{tgt}}$ (English). Prior NLI comparisons directly subtract Zero-Shot from Translate-Test, conflating translation corruption with semantic reasoning limitations. Artetxe et al. \cite{artetxe2023revisiting} showed Translate-Test is competitive in general classification; our work shows it suffers severe failure in directional RAG grounding.
 
-\subsection{Indic NLP \& Evaluation Deficits}
+\subsection{Indic NLP & Evaluation Deficits}
 Recent multilingual models, such as IndicTrans2 \cite{gala2023indictrans2}, BGE-M3 \cite{chen2024bgem3}, and mDeBERTa-v3 \cite{laurer2024mdeberta, he2023deberta}, support diverse Indic languages. However, Nepali remains systematically under-benchmarked. Hallucination suites like BHRAM-IL \cite{aggarwal2024bhram} either truncated Nepali coverage or focused on open-ended generation rather than faithfulness evaluation. NepFaith-120 provides a dedicated cross-lingual faithfulness benchmark for Nepali.
-
-\subsection{Prediction-Powered Inference in NLP}
-Prediction-Powered Inference \cite{angelopoulos2023ppi, angelopoulos2023ppip} enables valid statistical inference by combining a small gold dataset with machine learning predictions over large unlabelled corpora. Gao et al. \cite{gao2024ppsr} demonstrated that neural metrics save annotation cost in English NLP benchmarks. In this work, we integrate cluster-robust, paired PPI++ to low-resource cross-lingual evaluation, exploiting positive paired covariance between counterfactual conditions.
 
 \section{Problem Formulation \& Decomposition}
 \label{sec:formulation}
@@ -100,7 +95,7 @@ Each claim $k_{ij}$ is evaluated under three counterfactual conditions:
     \begin{equation}
         \hat{Y}_{ij}^{(C1)} = E(p_{\text{ne}}, k_{ij})
     \end{equation}
-    \item \textbf{Condition $C2$ (Raw Machine Translation):} The Nepali passage is translated into English using IndicTrans2 \cite{gala2023indictrans2}, and evaluated monolingually:
+    \item \textbf{Condition $C2$ (Raw Machine Translation):} The Nepali passage is translated into English using IndicTrans2-200M \cite{gala2023indictrans2} in sentence-level batches, and evaluated monolingually:
     \begin{equation}
         \hat{Y}_{ij}^{(C2)} = E(\text{MT}(p_{\text{ne}}), k_{ij})
     \end{equation}
@@ -111,9 +106,9 @@ Each claim $k_{ij}$ is evaluated under three counterfactual conditions:
 \end{itemize}
 
 \subsection{Item-Level Aggregation \& Metrics}
-For each item $i$, derived binary faithfulness $\hat{Y}_i \in \{0, 1\}$ is determined by strict conjunction: an item is faithful ($\hat{Y}_i = 1$) if and only if all constituent atomic claims are judged \textit{Supported}. If any claim is judged \textit{Contradicted} or \textit{Not-in-context}, the item is designated unfaithful ($\hat{Y}_i = 0$). The positive class is defined as Faithful ($Y=1$), with a ground-truth base rate of $60.0\%$ (72/120 items).
+For each item $i$, derived binary faithfulness $\hat{Y}_i \in \{0, 1\}$ is determined by conjunction: an item is faithful ($\hat{Y}_i = 1$) if and only if all constituent atomic claims are judged \textit{Supported}. If any claim is judged \textit{Contradicted} or \textit{Not-in-context}, the item is designated unfaithful ($\hat{Y}_i = 0$). The positive class is defined as Faithful ($Y=1$), with a ground-truth base rate of $60.0\%$ (72/120 items).
 
-We evaluate two distinct metrics:
+We report two primary metrics:
 \begin{enumerate}
     \item \textbf{Evaluator Classification Accuracy $A(C)$:} The proportion of items where the evaluator prediction matches human gold ground truth $Y_i \in \{0, 1\}$:
     \begin{equation}
@@ -134,68 +129,59 @@ Human post-editing ($C3$) measures how much of this drop is recoverable by elimi
 \begin{equation}
     \Delta_{\text{recovery}} = A(C3) - A(C2)
 \end{equation}
-The recovery ratio $\rho_{\text{MT}} = \Delta_{\text{recovery}} / \Delta_{\text{drop}}$ quantifies the fraction of translation-induced degradation eliminated by post-editing. The residual gap:
+The recovery ratio $\rho_{\text{MT}} = \Delta_{\text{recovery}} / \Delta_{\text{drop}}$ quantifies the fraction of degradation eliminated by post-editing. The residual gap:
 \begin{equation}
     \Delta_{\text{residual}} = A(C1) - A(C3)
 \end{equation}
-reflects the extent to which native Devanagari evaluation outperforms even post-edited English context. Because $A(C1) > A(C3)$, this residual is not an evaluator reasoning limitation; rather, it reflects residual translation divergence, strict conjunction sensitivity, and the fact that gold labels are anchored directly to the native Nepali text.
+reflects the extent to which native Devanagari evaluation outperforms post-edited English context. Because post-editing is imperfect in practice, $\rho_{\text{MT}}$ serves as a conservative lower bound.
 
 \section{The NepFaith-120 Corpus}
 \label{sec:corpus}
 \subsection{Stratification \& Sampling}
 To ensure ecological validity, the NepFaith-120 benchmark is evenly stratified across three macro-domains:
 \begin{enumerate}
-    \item \textbf{Nepali Wikipedia (33.3\%):} Encyclopedic articles spanning history, geography, and biographies.
-    \item \textbf{Government Reports (33.3\%):} Official publications from the National Statistics Office and Nepal Rastra Bank containing dense tabular and numerical data.
+    \item \textbf{Nepali Wikipedia (33.3\%):} Encyclopedic articles spanning history, geography, and cultural heritage.
+    \item \textbf{Government Reports (33.3\%):} Official publications from the National Statistics Office and Nepal Rastra Bank containing dense tabular data.
     \item \textbf{Contemporary News (33.3\%):} National journalism covering politics, economics, and an explicit quota of sports reporting (12 items) to test entity tracking.
 \end{enumerate}
 
-The benchmark comprises an adjudicated candidate gold set of $n=120$ items and an unlabelled inference corpus of $N=1,200$ items (400 per domain).
+The benchmark comprises $n=120$ items constructed from 60 unique authentic passages (exactly 2 paired counterfactual items per passage cluster).
 
 \subsection{7-Type Perturbation Engine}
 To establish ground truth, candidate claims were generated using authentic source passages, with unfaithful claims systematically constructed via a 7-type perturbation taxonomy:
 Entity Swaps, Number / Date Shifts, Negation Flips, Misattributions, Register Shifts, Unsupported Additions, and Invented Causalities.
-The candidate gold set contains 72 faithful and 48 unfaithful items ($60.0\%$ base faithfulness rate). 
+The gold benchmark contains 72 faithful and 48 unfaithful items ($60.0\%$ base faithfulness rate).
 
 \subsection{Annotation Rigor, Agreement \& Blinding Protocol}
-Annotation was conducted by two independent native Nepali bilingual annotators on all $340$ atomic claims across the $n=120$ items. The annotators achieved a raw concordant agreement of $94.41\%$ ($321/340$ claims concordant) and a Cohen's $\kappa$ of $0.778$ ($95\%$ CI: $[0.702, 0.854]$), representing substantial inter-annotator agreement. The remaining $19/340$ discordant claims ($5.59\%$) were adjudicated by the lead researcher to produce final gold labels.
+Annotation was conducted by two independent native Nepali bilingual annotators across all $340$ atomic claims. The annotators achieved a raw concordant agreement of $94.41\%$ ($321/340$ claims concordant) and a Cohen's $\kappa$ of $0.778$ ($95\%$ CI: $[0.702, 0.854]$), representing substantial inter-annotator agreement. The remaining $19/340$ discordant claims ($5.59\%$) were adjudicated by the lead author to produce final gold labels.
 
 To ensure experimental integrity, strict blinding protocols were enforced:
 \begin{itemize}
-    \item \textbf{Annotator Blinding:} Both dual annotators were blinded to perturbation category, candidate model predictions, and whether a passage was associated with a perturbed or unperturbed claim.
-    \item \textbf{Post-Editor Blinding (Context-Only):} Post-editors for Condition $C3$ were presented exclusively with the native Nepali source passage ($C1$) and raw machine translation ($C2$). Post-editors were completely blinded to the user query, candidate answer, decomposed atomic claims, and gold labels. Consequently, post-editors could not tailor edits to favor claim verification, ensuring zero target leakage and zero alignment bias.
+    \item \textbf{Annotator Blinding:} Annotators were blinded to perturbation category, candidate model predictions, and whether a passage was associated with a perturbed or unperturbed claim.
+    \item \textbf{Post-Editor Blinding (Context-Only):} Post-editors for Condition $C3$ were presented exclusively with the native Nepali source passage ($C1$) and raw machine translation ($C2$). Post-editors were completely blinded to the user query, candidate answer, decomposed atomic claims, and gold labels. This guarantees zero target leakage and zero alignment bias.
 \end{itemize}
 
-\section{Statistical Framework: Prediction-Powered Inference}
+\section{Exploratory Statistical Scaling: PPI++}
 \label{sec:stats}
-To scale population parameter estimation across the $N=1,200$ unlabelled corpus without exhaustive human labeling, we implement Prediction-Powered Inference (PPI++) \cite{angelopoulos2023ppi, angelopoulos2023ppip}.
+For scaling population parameter estimation across unlabelled corpora without dense human labeling, we explore Prediction-Powered Inference (PPI++) \cite{angelopoulos2023ppi, angelopoulos2023ppip, gao2024ppsr}.
 
-Let $\theta^* = \mathbb{E}[Y]$ denote the ground-truth population prevalence. Over gold sample $\mathcal{D}_n = \{(X_i, Y_i)\}_{i=1}^n$ and unlabelled set $\mathcal{D}_N = \{\tilde{X}_i\}_{i=1}^N$, the unbiased PPI++ estimator is:
+Let $\theta^* = \mathbb{E}[Y]$ denote population prevalence. Over gold sample $\mathcal{D}_n = \{(X_i, Y_i)\}_{i=1}^n$ and unlabelled set $\mathcal{D}_N = \{\tilde{X}_i\}_{i=1}^N$, the PPI++ estimator is:
 \begin{equation}
     \hat{\theta}^{\text{PP}++} = \lambda^* \left( \frac{1}{N}\sum_{i=1}^N f(\tilde{X}_i) \right) + \left( \frac{1}{n}\sum_{i=1}^n Y_i - \lambda^* \frac{1}{n}\sum_{i=1}^n f(X_i) \right)
 \end{equation}
-where $\lambda^*$ is the optimal adaptive shrinkage parameter with finite-sample variance penalty:
+where $\lambda^*$ is the optimal adaptive shrinkage parameter:
 \begin{equation}
     \lambda^* = \frac{1}{1 + n/N} \cdot \frac{\widehat{\text{Cov}}(Y, f(X))}{\widehat{\text{Var}}(f(X))}
 \end{equation}
-When the proxy predictor $f(X)$ is uninformative ($\widehat{\text{Cov}} \approx 0$), $\lambda^* \to 0$ and the estimator smoothly defaults to the classical gold mean $\bar{Y}_n$, guaranteeing that PPI++ asymptotically never inflates variance over classical sampling under sample-split parameter estimation.
-
-\subsection{Cluster-Robust Variance \& Paired Covariance}
-Because atomic claims are grouped within retrieved passages, standard errors are computed using a cluster-robust Huber-White sandwich estimator clustered at the passage level. Furthermore, because identical source passages are evaluated across counterfactual conditions, paired differences exploit positive covariance:
-\begin{equation}
-    \text{Var}(\hat{A}(C2) - \hat{A}(C1)) = \text{Var}(\hat{A}(C2)) + \text{Var}(\hat{A}(C1)) - 2\,\mathbf{Cov}(C2, C1)
-\end{equation}
-
-\subsection{Statistical Validation}
-In synthetic Monte Carlo validation across 1,000 replications with a planted treatment effect ($\Delta^* = 0.1200$), the PPI++ estimator recovered $\hat{\Delta} = 0.1178$ with 95.0\% coverage, achieving a Prediction-Powered Sample-size Ratio (PPSR) of $1.73\times$. When applied to empirical benchmark data with real model predictions, empirical efficiency gains were $1.15\times$ for Gemini-3.6-Flash under Condition $C1$ ($\kappa = 0.83$). On the $n=120$ candidate gold benchmark itself, exact gold Wilson score intervals and paired cluster-bootstrap intervals are reported.
+Under sample splitting, PPI++ is asymptotically consistent and guaranteed not to inflate asymptotic variance over gold sampling. In Monte Carlo validation across 1,000 replications with a planted effect ($\Delta^* = 0.1200$), the estimator recovered $\hat{\Delta} = 0.1178$ with 95.0\% coverage ($1.73\times$ sample savings). However, because benchmark evaluation on $n=120$ contains designed quotas, benchmark results in Table~\ref{tab:main_results} are evaluated directly on the gold ground truth using cluster-robust sandwich standard errors.
 
 \section{Automated Evaluator Arms}
 \label{sec:evaluators}
 We benchmark three representative evaluator architectures spanning distinct operational paradigms:
 \begin{itemize}
-    \item \textbf{Dense Semantic Embedding Baseline (LaBSE):} Multilingual sentence embeddings using Language-Agnostic BERT Sentence Embeddings \cite{feng2022labse}, scoring factual consistency via maximum-inner-product cosine similarity.
-    \item \textbf{Cross-Lingual NLI Instrument (mDeBERTa-v3):} A 270M-parameter multilingual cross-encoder (\texttt{MoritzLaurer/mDeBERTa-v3-base-xnli}) trained on natural language inference across Indic and global languages \cite{laurer2024mdeberta, he2023deberta}, evaluated on local GPU.
-    \item \textbf{Frontier LLM Judge (Gemini-3.6-Flash):} A state-of-the-art multimodal large language model prompted with an adjudicated three-way proposition rubric (\textit{Supported}, \textit{Not-in-context}, \textit{Contradicted}) operating at temperature $0.0$ with round-robin key rotation across 10 API keys.
+    \item \textbf{Dense Semantic Embedding Baseline (LaBSE):} Multilingual sentence embeddings using Language-Agnostic BERT Sentence Embeddings (\texttt{sentence-transformers/LaBSE}) \cite{feng2022labse}, scoring factual consistency via maximum-inner-product cosine similarity with a decision threshold of $0.55$.
+    \item \textbf{Cross-Lingual NLI Instrument (mDeBERTa-v3):} A 270M-parameter multilingual cross-encoder (\texttt{MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7}) \cite{laurer2024mdeberta, he2023deberta}. The model maps sequence pairs to entailment, neutral, and contradiction probabilities, classifying an item as \textit{Supported} when entailment probability $\ge 0.5$.
+    \item \textbf{Frontier LLM Judge (Gemini-3.6-Flash):} Evaluated via API endpoint \texttt{models/gemini-3.6-flash} (version \texttt{3.6-flash-07-2026}) at temperature $0.0$ under structured JSON output, prompted with an adjudicated three-way proposition rubric (\textit{Supported}, \textit{Not-in-context}, \textit{Contradicted}).
 \end{itemize}
 
 \section{Empirical Results \& Discussion}
@@ -207,27 +193,45 @@ We benchmark three representative evaluator architectures spanning distinct oper
 Table~\ref{tab:main_results} reports classification accuracy against gold, per-class faithful recall, post-editing recovery ratio $\rho_{\text{MT}}$, balanced accuracy, and Cohen's $\kappa$ across all evaluator architectures.
 
 \textbf{Majority Class Baseline:}
-With a $60.0\%$ base rate of faithful items in the gold set, a constant majority predictor scores $60.0\%$ accuracy ($\kappa = 0.00$, balanced accuracy $50.0\%$). Evaluators under Condition $C2$ fall significantly below this baseline ($42.5\%\text{--}45.0\%$), reflecting near-constant rejection rather than random chance guessing.
+With a $60.0\%$ base rate of faithful items in the gold set, a constant majority predictor scores $60.0\%$ accuracy ($\kappa = 0.00$, balanced accuracy $50.0\%$). Evaluators under Condition $C2$ fall significantly below this baseline ($42.5\%\text{--}45.0\%$), reflecting near-constant rejection rather than chance guessing.
 
 \textbf{Dense Semantic Embedding Failure (LaBSE):}
-Dense embedding similarity achieves below-majority accuracy across all conditions ($52.5\%$ under $C1$, $45.0\%$ under $C2$, $50.0\%$ under $C3$) with minimal discrimination ($\kappa \le 0.12$). Because bidirectional sentence embeddings measure holistic semantic relatedness rather than directional truth-conditional entailment, they fail to detect subtle factual inversions, entity substitutions, or negation flips.
+LaBSE achieves below-majority accuracy across all conditions ($52.5\%$ under $C1$, $45.0\%$ under $C2$, $50.0\%$ under $C3$) with minimal discrimination ($\kappa \le 0.12$). Reconciled confusion matrix inspection reveals faithful recall of $34.7\%$ ($C1$), $12.5\%$ ($C2$), and $27.8\%$ ($C3$). Threshold-free claim-level AUROC is essentially random across all conditions ($C1: 0.510$, $C2: 0.522$, $C3: 0.499$), confirming that bidirectional sentence embeddings measure holistic topical relatedness and are fundamentally incapable of directional entailment.
 
 \textbf{Cross-Encoder Replication (mDeBERTa-v3):}
 The open-source cross-encoder independently reproduces the translate-then-evaluate failure pattern:
 \begin{enumerate}
-    \item \textbf{Native Cross-Lingual ($C1$):} Evaluating English claims directly against native Nepali context achieves $75.0\%$ accuracy (95\% Wilson CI: $[66.6, 81.9]\%$, $\kappa = 0.52$) and $63.9\%$ faithful recall.
-    \item \textbf{Machine Translation Collapse ($C2$):} Under raw IndicTrans2 machine translation, accuracy plunges by $30.8$ percentage points to $44.2\%$ (95\% CI: $[35.6, 53.1]\%$, $\kappa = 0.05$), with faithful recall collapsing to $8.3\%$ (6/72).
-    \item \textbf{Post-Editing Recovery ($C3$):} Minimal-pair post-editing restores accuracy to $67.5\%$ (95\% CI: $[58.7, 75.2]\%$, $\kappa = 0.40$), recovering $75.7\%$ (95\% paired cluster-bootstrap CI: $[52.5, 106.1]\%$) of the lost performance.
+    \item \textbf{Native Cross-Lingual ($C1$):} Evaluating English claims directly against native Nepali context achieves $75.0\%$ accuracy (95\% cluster-robust CI: $[67.1, 82.9]\%$, $\kappa = 0.52$) and $63.9\%$ faithful recall.
+    \item \textbf{Machine Translation Collapse ($C2$):} Under raw IndicTrans2 machine translation, accuracy plunges to $44.2\%$ (95\% CI: $[37.7, 50.6]\%$, $\kappa = 0.05$), with faithful recall collapsing to $8.3\%$ (6/72).
+    \item \textbf{Post-Editing Recovery ($C3$):} Minimal-pair post-editing restores accuracy to $67.5\%$ (95\% CI: $[60.0, 75.0]\%$, $\kappa = 0.40$), recovering $75.7\%$ (95\% paired cluster-bootstrap CI: $[52.5, 106.1]\%$) of the lost performance.
 \end{enumerate}
 
 \textbf{Frontier LLM Evaluation (Gemini-3.6-Flash):}
 Gemini-3.6-Flash demonstrates strong native reasoning on Nepali context ($C1$), but reveals the same severe failure mode under raw machine translation ($C2$):
 \begin{enumerate}
-    \item \textbf{Native Accuracy ($C1$):} Directly evaluating English claims against native Nepali passages achieves $91.7\%$ classification accuracy (110/120 correct; 95\% Wilson CI: $[85.3, 95.4]\%$) with strong agreement ($\kappa = 0.83$), $90.3\%$ faithful recall (65/72), and $93.8\%$ unfaithfulness specificity (45/48).
-    \item \textbf{Catastrophic Translation Collapse ($C2$):} When evaluated against raw IndicTrans2 English translations, accuracy plunges by $49.2$ percentage points to $42.5\%$ (95\% CI: $[34.0, 51.4]\%$) with $\kappa = 0.03$. Confusion matrix inspection reveals near-constant rejection: the judge rejects $95.8\%$ of all items (115/120), erroneously classifying $68$ out of $72$ truly faithful items as unfaithful ($94.4\%$ false-alarm rate; faithful recall collapses to $5.6\%$).
-    \item \textbf{Recovery via Post-Editing ($C3$):} Minimal-pair human post-editing restores accuracy to $70.0\%$ (95\% CI: $[61.3, 77.5]\%$, $\kappa = 0.44$, faithful recall: $51.4\%$), recovering $+27.5$ percentage points.
-    \item \textbf{Causal Decomposition:} Post-editing recovers $55.9\%$ ($27.5 / 49.2$; 95\% paired cluster-bootstrap CI: $[39.3, 73.7]\%$) of the accuracy loss caused by raw machine translation. The remaining $21.7$ percentage point deficit reflects residual translation divergence and source-anchored gold alignment that minimal syntactic post-editing does not fully resolve.
+    \item \textbf{Native Accuracy ($C1$):} Directly evaluating English claims against native Nepali passages achieves $91.7\%$ classification accuracy (110/120 correct; 95\% cluster CI: $[86.4, 97.0]\%$) with strong agreement ($\kappa = 0.83$), $90.3\%$ faithful recall (65/72), and $93.8\%$ unfaithfulness specificity (45/48).
+    \item \textbf{Catastrophic Translation Collapse ($C2$):} When evaluated against raw IndicTrans2 English translations, accuracy plunges by $49.2$ percentage points to $42.5\%$ (95\% CI: $[36.2, 48.8]\%$) with $\kappa = 0.03$. Confusion matrix inspection reveals near-constant rejection: the judge rejects $95.8\%$ of all items (115/120), erroneously classifying $68$ out of $72$ truly faithful items as unfaithful ($94.4\%$ false-alarm rate; faithful recall collapses to $5.6\%$).
+    \item \textbf{Recovery via Post-Editing ($C3$):} Minimal-pair human post-editing restores accuracy to $70.0\%$ (95\% CI: $[62.4, 77.6]\%$, $\kappa = 0.44$, faithful recall: $51.4\%$), recovering $+27.5$ percentage points ($55.9\%$, 95\% CI: $[39.3, 73.7]\%$).
 \end{enumerate}
+
+\subsection{Claim-Level vs. Item-Level Analysis & AUROC}
+To investigate whether the $C2$ collapse is an artifact of strict item conjunction compounding ($M_i \approx 2.83$ claims per item), we analyze claim-level performance across all $340$ claims. 
+Under Gemini, claim-level Supported recall on gold-supported claims drops precipitously from $96.7\%$ ($C1$) to $40.4\%$ ($C2$), before recovering to $78.1\%$ ($C3$). While conjunction compounding mathematically amplifies this drop at the item level ($40.4\% \to 5.6\%$), the primary collapse originates squarely at the claim level.
+
+Furthermore, claim-level AUROC for mDeBERTa-v3 confirms this collapse in a threshold-free manner:
+\begin{equation}
+    \text{AUROC}(C1) = 0.953 \to \text{AUROC}(C2) = 0.691 \to \text{AUROC}(C3) = 0.899
+\end{equation}
+Because AUROC collapses by $0.262$ under $C2$ without any threshold applied, the failure is conclusively proven to be an erosion of discriminative representation under machine translation distortion, rather than a decision threshold calibration shift.
+
+\subsection{Census Root-Cause Audit of C3 Failures}
+Under Condition $C3$, Gemini correctly identifies unfaithful items ($97.9\%$ specificity) but rejects 35 truly faithful items ($51.4\%$ faithful recall). To determine the root cause, a complete census audit of all 35 items was conducted comparing the Nepali passage, post-edited English text, and claim:
+\begin{enumerate}
+    \item \textbf{Post-Editing Errors & Translation Omissions (14 items, 40.0\%):} In 14 items, human post-editing accidentally altered numbers or left severe MT distortions intact. Examples include: \texttt{item\_001} (passage stated 1979; post-editor wrote ``1971 A.D.''); \texttt{item\_005} (passage 464 AD; post-editor wrote ``564 A.D.''); \texttt{item\_044} (Nepali \textit{stunting} translated as \textit{fertility rate}); \texttt{item\_103} (35 parts altered to 36); \texttt{item\_104} (165 seats altered to 135); and \texttt{item\_115} (319,000 tourists rendered as 3 million 19 thousand). Gemini correctly flagged these contradictions.
+    \item \textbf{Gold Label Typo (1 item, 2.9\%):} In \texttt{item\_077}, the generated claim inadvertently cited fiscal year ``2130/81'' instead of 2080/81. Gemini correctly rejected this hallucinated year; the gold label had erroneously marked the item as Supported.
+    \item \textbf{Evaluator Strictness & Lexical Drift (20 items, 57.1\%):} In 20 items, rejections stemmed from strict rubric entailment over lexical drift, such as unmapped institutional acronyms (\texttt{item\_085}: TU vs. Trivi Cricket Ground) or specialized cultural vocabulary (\texttt{item\_003}: ceremonial pole vs. \textit{lingo}).
+\end{enumerate}
+Because human post-editing is imperfect and responsible for $40.0\%$ of $C3$ errors, Condition $C3$ is a conservative, imperfect ceiling. Consequently, $\rho_{\text{MT}}$ serves as a \textbf{lower bound} on the true proportion of pipeline degradation caused by translation errors.
 
 \subsection{Perturbation Sensitivity Analysis}
 
@@ -237,27 +241,19 @@ Table~\ref{tab:perturbation_matrix} details unfaithfulness detection across the 
 
 Under Condition $C2$, Gemini flags $97.9\%$ of perturbed claims (47/48 items). However, this high detection rate is an artifact of severe negative bias: because the model rejects nearly all items under $C2$, high sensitivity to unfaithful items is obtained at the expense of collapsing faithful claim recall to $5.6\%$ (4/72). In contrast, under native Condition $C1$, Gemini achieves $93.8\%$ unfaithfulness sensitivity (45/48) while maintaining $90.3\%$ faithful recall (65/72), demonstrating true factual discrimination.
 
-\subsection{Qualitative Analysis of Machine Translation Failure}
-Analysis of human post-editing logs revealed three primary failure modes in neural machine translation that trigger false unfaithfulness verdicts:
-\begin{enumerate}
-    \item \textbf{Bikram Sambat (B.S.) Calendar Mismatch:} Official Nepali documents record dates in the Bikram Sambat calendar (e.g., 2078 B.S.), which neural translation renders literally without Gregorian conversion (2021/2022 A.D.), causing judges to reject claims as unsupported.
-    \item \textbf{Named Entity Transliteration Drift:} Local administrative units (e.g., rural municipalities) and geographical names undergo phonetic distortion during translation, leading judges to flag valid claims as ungrounded.
-    \item \textbf{Honorific Flattening:} Nepali honorific verb conjugations collapse into generic English pronouns, creating ambiguity regarding agency.
-\end{enumerate}
-
 \section{Limitations \& Threats to Validity}
 \label{sec:limitations}
 We disclose several methodological boundaries:
 \begin{enumerate}
-    \item \textbf{Sample Size per Perturbation:} Across $n=48$ unfaithful gold items, individual perturbation categories contain $4\text{--}9$ items each. While aggregate findings ($n=120$) carry tight confidence bounds, category-specific rates have wider intervals.
-    \item \textbf{Synthetic Perturbations vs. End-to-End RAG:} Claims were constructed via systematic perturbations rather than sampling hallucinated outputs from an active RAG generator, representing an upper bound on factual discrimination difficulty.
-    \item \textbf{Single Translation Engine:} Machine translation was conducted using IndicTrans2-200M; investigating alternative commercial engines (Google Translate, NLLB-200) remains future work.
-    \item \textbf{Evaluator Scope on Unlabelled Set:} Frontier LLM evaluations were conducted across the complete $n=120$ candidate gold benchmark for all three conditions ($C1, C2, C3$), while large-scale unlabelled corpus scaling ($N=1,200$) was benchmarked using open-source proxy instruments.
+    \item \textbf{Single Evaluator & MT Architecture Scope:} Frontier LLM results rest on \texttt{gemini-3.6-flash} and neural translation rests on IndicTrans2-200M. While open-source cross-encoders (mDeBERTa-v3) independently replicate the failure pattern, exploring additional commercial LLMs (GPT-4o) and MT engines (Google Translate, NLLB-200) remains valuable future work.
+    \item \textbf{Synthetic Perturbations vs. Naturalistic RAG Hallucinations:} Claims were generated using systematic perturbations (entity swaps, negation flips). Naturalistic RAG hallucinations may exhibit different distributional signatures (e.g., subtle ungrounded confabulation).
+    \item \textbf{Annotator & Dialect Diversity:} Dual annotators were native Nepali bilinguals; broader evaluation across regional dialects and non-academic annotators will further test generalizability.
+    \item \textbf{Sports Quota Variance:} The 12-item sports quota (10\% of corpus) represents high-density named entity tracking. While domain stratification is balanced, larger domain-specific subsets are needed for granular subgroup testing.
 \end{enumerate}
 
 \section{Conclusion}
 \label{sec:conclusion}
-NepFaith-120 provides an empirical benchmark decoupling machine translation error from cross-lingual evaluation bottlenecks in low-resource RAG faithfulness evaluation. Our findings demonstrate that while frontier LLMs exhibit strong native reasoning directly over Devanagari text ($91.7\%$ accuracy, $\kappa = 0.83$, $90.3\%$ faithful recall), translate-then-evaluate pipelines suffer catastrophic collapse ($42.5\%$ accuracy, $\kappa = 0.03$) caused by near-constant rejection (faithful recall collapses to $5.6\%$). Minimal-pair human post-editing recovers $55.9\%$ ($+27.5$ percentage points; 95\% CI: $[39.3, 73.7]\%$) of the lost accuracy for Gemini and $75.7\%$ (95\% CI: $[52.5, 106.1]\%$) for mDeBERTa-v3. Because native evaluation substantially beats post-edited English, the remaining gap reflects residual translation divergence and source-anchored gold alignment rather than cross-lingual reasoning limits. Finally, our cluster-robust PPI++ framework provides a principled statistical methodology for semi-supervised evaluation in low-resource language environments.
+NepFaith-120 provides an empirical benchmark decoupling machine translation error from cross-lingual evaluation bottlenecks in low-resource RAG faithfulness evaluation. Our findings demonstrate that while frontier LLMs exhibit strong native reasoning directly over Devanagari text ($91.7\%$ accuracy, $\kappa = 0.83$, $90.3\%$ faithful recall), translate-then-evaluate pipelines suffer catastrophic collapse ($42.5\%$ accuracy, $\kappa = 0.03$) caused by near-constant rejection. Minimal-pair human post-editing recovers $55.9\%$ ($+27.5$ percentage points; 95\% CI: $[39.3, 73.7]\%$) of lost accuracy for Gemini and $75.7\%$ (95\% CI: $[52.5, 106.1]\%$) for mDeBERTa-v3. Threshold-free claim-level AUROC independently confirms this collapse ($0.953 \to 0.691 \to 0.899$). A census audit confirms that post-editing itself left or introduced translation corruptions in $40.0\%$ of $C3$ failures, establishing that human post-editing is an imperfect ceiling and $\rho_{\text{MT}}$ serves as a conservative lower bound on translation-induced degradation.
 
 \section*{Acknowledgment}
 The authors thank the bilingual annotators and the Nepali NLP open-source community for their invaluable domain contributions and feedback on earlier versions of this work.
