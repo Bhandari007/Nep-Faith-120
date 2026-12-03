@@ -182,4 +182,75 @@ def test_gemini_rotator_request_tracking(tmp_path):
         assert len(stats["requests_by_key"]) == 1
 
 
+def test_arms_have_distinct_model_ids_and_no_mdeberta_aliasing(tmp_path):
+    """Arm 1 (HHEM), Arm 2 (LaBSE), Arm 3 (mDeBERTa), and Arm 4 (English DeBERTa) must be distinct."""
+    from src.run.scorers import (
+        Arm1HHEMScorer,
+        Arm2DenseSimilarity,
+        Arm3MDeBERTaNLI,
+        Arm4PipelineNLI,
+    )
+
+    a1 = Arm1HHEMScorer(cache_dir=tmp_path)
+    a2 = Arm2DenseSimilarity(cache_dir=tmp_path)
+    a3 = Arm3MDeBERTaNLI(cache_dir=tmp_path)
+    a4 = Arm4PipelineNLI(cache_dir=tmp_path)
+
+    assert a1.model_id == "vectara/hallucination_evaluation_model"
+    assert a2.model_id == "sentence-transformers/LaBSE"
+    assert a3.model_id == "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+    assert a4.model_id == "cross-encoder/nli-deberta-v3-large"
+    assert not hasattr(a1, "_nli"), "Arm1HHEMScorer must not alias Arm3MDeBERTaNLI"
+    assert not hasattr(a4, "_nli"), "Arm4PipelineNLI must not alias Arm3MDeBERTaNLI"
+
+
+def test_encoders_fail_loudly_instead_of_returning_fake_not_in_context(tmp_path, monkeypatch):
+    """Encoders must raise on model load/forward failure rather than returning silent 0.0/0.5 fallbacks."""
+    from src.run.scorers import Arm2DenseSimilarity, Arm3MDeBERTaNLI
+
+    a2 = Arm2DenseSimilarity(cache_dir=tmp_path)
+    a3 = Arm3MDeBERTaNLI(cache_dir=tmp_path)
+
+    monkeypatch.setattr(a2, "_load_model", lambda: (_ for _ in ()).throw(RuntimeError("missing weights")))
+    monkeypatch.setattr(a3, "_load_model", lambda: (_ for _ in ()).throw(RuntimeError("missing weights")))
+
+    with pytest.raises(RuntimeError, match="missing weights"):
+        a2.score_claim("Passage", "Claim", use_cache=False)
+
+    with pytest.raises(RuntimeError, match="missing weights"):
+        a3.score_claim("Passage", "Claim", use_cache=False)
+
+
+def test_arm5_openai_compatible_logs_decoding_params_and_prompt(tmp_path):
+    """Arm5LLMJudge OpenAI-compatible path must send and record temperature, top_p, max_tokens, and prompt."""
+    from src.run.scorers import Arm5LLMJudge
+    import unittest.mock as mock
+
+    judge = Arm5LLMJudge(
+        provider="openai_compatible",
+        model_id="Qwen/Qwen2.5-32B-Instruct",
+        api_key="mock-key",
+        base_url="http://localhost:8000/v1",
+        cache_dir=tmp_path,
+    )
+
+    mock_response = mock.Mock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [{"message": {"content": '{"verdict": "Supported", "confidence": 0.99, "rationale": "ok"}'}}]
+    }
+
+    with mock.patch("requests.post", return_value=mock_response) as post_mock:
+        res = judge.score_claim("Test passage", "Test claim", use_cache=False)
+        sent_payload = post_mock.call_args.kwargs["json"]
+        assert sent_payload["temperature"] == 0.0
+        assert "top_p" in sent_payload
+        assert "max_tokens" in sent_payload
+        assert res["temperature"] == 0.0
+        assert "top_p" in res
+        assert "max_tokens" in res
+        assert "prompt" in res
+
+
+
 

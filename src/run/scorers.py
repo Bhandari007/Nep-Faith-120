@@ -127,9 +127,13 @@ class Arm5LLMJudge(BaseScorer):
             "Evaluate whether the claim is Supported, Contradicted, or Not-in-context. "
             "Output JSON with keys: 'verdict', 'confidence', 'rationale'."
         )
+        top_p = 1.0
+        max_tokens = 512
         payload = {
             "model": self.model_id,
             "temperature": self.temperature,
+            "top_p": top_p,
+            "max_tokens": max_tokens,
             "messages": [
                 {"role": "system", "content": "You are a precise factual verification judge. Respond strictly in JSON."},
                 {"role": "user", "content": prompt},
@@ -144,7 +148,11 @@ class Arm5LLMJudge(BaseScorer):
         try:
             parsed = json.loads(raw_content)
         except Exception:
-            parsed = {"verdict": "Not-in-context", "confidence": 0.5, "rationale": raw_content}
+            parsed = {"verdict": "Not-in-context", "confidence": 0.5, "rationale": raw_content, "malformed_json": True}
+        parsed["temperature"] = self.temperature
+        parsed["top_p"] = top_p
+        parsed["max_tokens"] = max_tokens
+        parsed["prompt"] = prompt
         return parsed
 
     def _compute_score(self, passage: str, claim: str) -> Dict[str, Any]:
@@ -160,14 +168,19 @@ class Arm5LLMJudge(BaseScorer):
             label = ClaimLabel.NOT_IN_CONTEXT
 
         score = 1.0 if label == ClaimLabel.SUPPORTED else 0.0
-        return {
+        out = {
             "score": score,
             "predicted_label": label.value,
             "confidence": res.get("confidence", 1.0),
             "rationale": res.get("rationale") or res.get("explanation", ""),
             "provider": self.provider,
             "model_id": self.model_id,
+            "temperature": res.get("temperature", self.temperature),
         }
+        for opt_key in ("top_p", "max_tokens", "prompt", "malformed_json"):
+            if opt_key in res:
+                out[opt_key] = res[opt_key]
+        return out
 
     def get_stats(self) -> Dict[str, Any]:
         if self.provider == "gemini" and self.rotator and hasattr(self.rotator, "get_stats"):
@@ -179,140 +192,175 @@ class Arm5LLMJudge(BaseScorer):
 Arm5GeminiJudge = Arm5LLMJudge
 
 
-class Arm3MDeBERTaNLI(BaseScorer):
-    """Arm 3: Matched Cross-Lingual NLI Instrument (mDeBERTa-v3).
-    
-    Uses MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7 executed on GPU.
-    """
+class _HFSequenceClassificationScorer(BaseScorer):
+    """Shared HuggingFace cross-encoder NLI scorer with loud failure and optional revision pinning."""
 
-    def __init__(self, cache_dir: Path = Path("cache/scorers")):
-        super().__init__("arm3_mdeberta", cache_dir)
+    def __init__(
+        self,
+        arm_name: str,
+        model_id: str,
+        cache_dir: Path = Path("cache/scorers"),
+        revision: Optional[str] = None,
+        local_files_only: bool = True,
+    ):
+        super().__init__(arm_name, cache_dir, model_id=model_id)
+        self.revision = revision
+        self.local_files_only = local_files_only
         self.model = None
         self.tokenizer = None
 
     def _load_model(self):
-        if self.model is None:
-            from transformers import AutoTokenizer, AutoModelForSequenceClassification
-            model_id = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
-            self.tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
-            self.model = AutoModelForSequenceClassification.from_pretrained(
-                model_id, local_files_only=True
-            ).to(self.device).eval()
+        if self.model is not None:
+            return
+        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+
+        kwargs: Dict[str, Any] = {"local_files_only": self.local_files_only}
+        if self.revision:
+            kwargs["revision"] = self.revision
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_id, **kwargs)
+        self.model = (
+            AutoModelForSequenceClassification.from_pretrained(self.model_id, **kwargs)
+            .to(self.device)
+            .eval()
+        )
 
     def _compute_score(self, passage: str, claim: str) -> Dict[str, Any]:
-        try:
-            self._load_model()
-            inputs = self.tokenizer(
-                passage, claim, return_tensors="pt", truncation=True, max_length=512
-            ).to(self.device)
+        self._load_model()
+        inputs = self.tokenizer(
+            passage, claim, return_tensors="pt", truncation=True, max_length=512
+        ).to(self.device)
 
-            with torch.no_grad():
-                logits = self.model(**inputs).logits
-                probs = torch.softmax(logits, dim=-1)[0]
+        with torch.no_grad():
+            logits = self.model(**inputs).logits
+            probs = torch.softmax(logits, dim=-1)[0]
 
-            id2label = self.model.config.id2label
-            prob_dict = {id2label[i]: float(probs[i].item()) for i in range(len(probs))}
+        id2label = {k: v.lower() for k, v in self.model.config.id2label.items()}
+        prob_dict = {id2label[i]: float(probs[i].item()) for i in range(len(probs))}
 
-            entail_prob = prob_dict.get("entailment", 0.0)
-            contra_prob = prob_dict.get("contradiction", 0.0)
-            neutral_prob = prob_dict.get("neutral", 0.0)
+        entail_prob = prob_dict.get("entailment", 0.0)
+        contra_prob = prob_dict.get("contradiction", 0.0)
+        neutral_prob = prob_dict.get("neutral", 0.0)
 
-            # Calibrated entailment decision threshold
-            if entail_prob >= 0.5:
-                label = ClaimLabel.SUPPORTED
-            elif contra_prob > neutral_prob:
-                label = ClaimLabel.CONTRADICTED
-            else:
-                label = ClaimLabel.NOT_IN_CONTEXT
+        if entail_prob >= 0.5:
+            label = ClaimLabel.SUPPORTED
+        elif contra_prob > neutral_prob:
+            label = ClaimLabel.CONTRADICTED
+        else:
+            label = ClaimLabel.NOT_IN_CONTEXT
 
-            return {
-                "score": round(entail_prob, 4),
-                "predicted_label": label.value,
-                "entailment_prob": round(entail_prob, 4),
-                "contradiction_prob": round(contra_prob, 4),
-                "neutral_prob": round(neutral_prob, 4),
-            }
-        except Exception as e:
-            logger.warning(f"mDeBERTa forward pass failed, fallback: {e}")
-            return {
-                "score": 0.5,
-                "predicted_label": ClaimLabel.NOT_IN_CONTEXT.value,
-                "error": str(e),
-            }
+        return {
+            "score": round(entail_prob, 4),
+            "predicted_label": label.value,
+            "entailment_prob": round(entail_prob, 4),
+            "contradiction_prob": round(contra_prob, 4),
+            "neutral_prob": round(neutral_prob, 4),
+            "model_id": self.model_id,
+        }
+
+
+class Arm3MDeBERTaNLI(_HFSequenceClassificationScorer):
+    """Arm 3: Matched Cross-Lingual NLI Instrument (mDeBERTa-v3)."""
+
+    def __init__(self, cache_dir: Path = Path("cache/scorers")):
+        super().__init__(
+            arm_name="arm3_mdeberta",
+            model_id="MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7",
+            cache_dir=cache_dir,
+        )
 
 
 class Arm2DenseSimilarity(BaseScorer):
     """Arm 2: Dense Semantic Cosine Similarity Baseline using sentence-transformers/LaBSE."""
 
-    def __init__(self, cache_dir: Path = Path("cache/scorers")):
-        super().__init__("arm2_bgem3", cache_dir)
-        self.device = "cpu"  # Keep on CPU to avoid GPU VRAM contention with mDeBERTa
+    def __init__(self, cache_dir: Path = Path("cache/scorers"), local_files_only: bool = True):
+        super().__init__("arm2_bgem3", cache_dir, model_id="sentence-transformers/LaBSE")
+        self.local_files_only = local_files_only
         self.model = None
         self.tokenizer = None
 
     def _load_model(self):
         if self.model is None:
             from transformers import AutoTokenizer, AutoModel
-            model_id = "sentence-transformers/LaBSE"
-            self.tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
-            self.model = AutoModel.from_pretrained(model_id, local_files_only=True).to(self.device).eval()
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_id, local_files_only=self.local_files_only)
+            self.model = AutoModel.from_pretrained(self.model_id, local_files_only=self.local_files_only).to(self.device).eval()
 
     def _compute_score(self, passage: str, claim: str) -> Dict[str, Any]:
-        try:
-            self._load_model()
-            inp = self.tokenizer(
-                [passage, claim], padding=True, truncation=True, max_length=512, return_tensors="pt"
-            ).to(self.device)
+        self._load_model()
+        inp = self.tokenizer(
+            [passage, claim], padding=True, truncation=True, max_length=512, return_tensors="pt"
+        ).to(self.device)
 
-            with torch.no_grad():
-                out = self.model(**inp)
-                emb = F.normalize(out.pooler_output, p=2, dim=1)
+        with torch.no_grad():
+            out = self.model(**inp)
+            emb = F.normalize(out.pooler_output, p=2, dim=1)
 
-            sim = float((emb[0] @ emb[1]).item())
-            sim = max(0.0, min(1.0, sim))
+        sim = float((emb[0] @ emb[1]).item())
+        sim = max(0.0, min(1.0, sim))
 
-            # Threshold for dense similarity
-            label = ClaimLabel.SUPPORTED if sim >= 0.55 else ClaimLabel.NOT_IN_CONTEXT
-            return {
-                "score": round(sim, 4),
-                "predicted_label": label.value,
-                "metric": "cosine_similarity",
-            }
-        except Exception as e:
-            logger.warning(f"Dense similarity computation failed: {e}")
-            return {
-                "score": 0.0,
-                "predicted_label": ClaimLabel.NOT_IN_CONTEXT.value,
-                "error": str(e),
-            }
+        label = ClaimLabel.SUPPORTED if sim >= 0.55 else ClaimLabel.NOT_IN_CONTEXT
+        return {
+            "score": round(sim, 4),
+            "predicted_label": label.value,
+            "metric": "cosine_similarity",
+            "model_id": self.model_id,
+        }
 
 
 # Backwards compatibility alias
 Arm2BgeM3Similarity = Arm2DenseSimilarity
 
 
-class Arm4PipelineNLI(BaseScorer):
-    """Arm 4: Pipeline MT -> English NLI Scorer (evaluating translated English context with DeBERTa)."""
+class Arm4PipelineNLI(_HFSequenceClassificationScorer):
+    """Arm 4: Pipeline MT -> English NLI Scorer (cross-encoder/nli-deberta-v3-large)."""
 
-    def __init__(self, cache_dir: Path = Path("cache/scorers")):
-        super().__init__("arm4_pipeline_nli", cache_dir)
-        self._nli = Arm3MDeBERTaNLI(cache_dir=cache_dir)
-
-    def _compute_score(self, passage: str, claim: str) -> Dict[str, Any]:
-        return self._nli._compute_score(passage, claim)
+    def __init__(self, cache_dir: Path = Path("cache/scorers"), local_files_only: bool = False):
+        super().__init__(
+            arm_name="arm4_pipeline_nli",
+            model_id="cross-encoder/nli-deberta-v3-large",
+            cache_dir=cache_dir,
+            local_files_only=local_files_only,
+        )
 
 
 class Arm1HHEMScorer(BaseScorer):
-    """Arm 1: Calibrated NLI Consistency Scorer."""
+    """Arm 1: Specialized Hallucination Scorer (vectara/hallucination_evaluation_model)."""
 
-    def __init__(self, cache_dir: Path = Path("cache/scorers")):
-        super().__init__("arm1_hhem", cache_dir)
-        self._nli = Arm3MDeBERTaNLI(cache_dir=cache_dir)
+    def __init__(
+        self,
+        cache_dir: Path = Path("cache/scorers"),
+        revision: str = "8e4a2e6e96c708cc76c2344f7e4757df2515292c",
+        local_files_only: bool = True,
+    ):
+        super().__init__("arm1_hhem", cache_dir, model_id="vectara/hallucination_evaluation_model")
+        self.revision = revision
+        self.local_files_only = local_files_only
+        self.model = None
+
+    def _load_model(self):
+        if self.model is not None:
+            return
+        from transformers import AutoModelForSequenceClassification
+
+        if self.local_files_only:
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        self.model = AutoModelForSequenceClassification.from_pretrained(
+            self.model_id,
+            revision=self.revision,
+            local_files_only=self.local_files_only,
+            trust_remote_code=True,
+        ).to(self.device).eval()
 
     def _compute_score(self, passage: str, claim: str) -> Dict[str, Any]:
-        res = self._nli._compute_score(passage, claim)
-        res["arm_name"] = "arm1_hhem"
-        return res
+        self._load_model()
+        score_tensor = self.model.predict([(passage, claim)])
+        consistency_score = float(score_tensor[0])
+        label = ClaimLabel.SUPPORTED if consistency_score >= 0.5 else ClaimLabel.NOT_IN_CONTEXT
+        return {
+            "score": round(consistency_score, 4),
+            "predicted_label": label.value,
+            "hallucination_score": round(1.0 - consistency_score, 4),
+            "model_id": self.model_id,
+        }
 
 
 def get_evaluator_suite(

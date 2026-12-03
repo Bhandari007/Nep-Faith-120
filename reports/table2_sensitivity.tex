@@ -1,22 +1,20 @@
-\begin{table}[t]
+\begin{table*}[t]
 \centering
 \small
-\begin{tabular}{lcccc}
+\begin{tabular}{lccccccccccccccccccc}
 \toprule
-\textbf{Perturbation Type} & \textbf{$N_{\text{cat}}$} & \textbf{Gemini-3.6 ($C2$)} & \textbf{mDeBERTa-v3 ($C2$)} & \textbf{LaBSE ($C2$)} \\
+\textbf{Perturbation Type} & \textbf{$N_{\text{cat}}$} & \multicolumn{3}{c}{\textbf{LaBSE}} & \multicolumn{3}{c}{\textbf{mDeBERTa}} & \multicolumn{3}{c}{\textbf{HHEM}} & \multicolumn{3}{c}{\textbf{DeBERTa-EN}} & \multicolumn{3}{c}{\textbf{Gemini}} & \multicolumn{3}{c}{\textbf{Qwen2.5-32B}} \\
+& & $C1$ & $C2$ & $C3$ & $C1$ & $C2$ & $C3$ & $C1$ & $C2$ & $C3$ & $C1$ & $C2$ & $C3$ & $C1$ & $C2$ & $C3$ & $C1$ & $C2$ & $C3$ \\
 \midrule
-Entity Swap & 5 & 100.0\% (5/5) & 100.0\% (5/5) & 100.0\% (5/5) \\
-Number / Date Shift & 4 & 100.0\% (4/4) & 100.0\% (4/4) & 100.0\% (4/4) \\
-Negation Flip & 8 & 87.5\% (7/8) & 87.5\% (7/8) & 100.0\% (8/8) \\
-Misattribution & 9 & 100.0\% (9/9) & 100.0\% (9/9) & 100.0\% (9/9) \\
-Register Shift & 8 & 100.0\% (8/8) & 100.0\% (8/8) & 100.0\% (8/8) \\
-Unsupported Addition & 8 & 100.0\% (8/8) & 100.0\% (8/8) & 87.5\% (7/8) \\
-Invented Causality & 6 & 100.0\% (6/6) & 100.0\% (6/6) & 66.7\% (4/6) \\
-\midrule
-\textbf{Total Unfaithfulness Sensitivity ($C2$)} & \textbf{48} & \textbf{97.9\% (47/48)} & \textbf{97.9\% (47/48)} & \textbf{93.8\% (45/48)} \\
-\textbf{Total Unfaithfulness Sensitivity ($C1$)} & \textbf{48} & \textbf{93.8\% (45/48)} & \textbf{91.7\% (44/48)} & \textbf{79.2\% (38/48)} \\
+Entity Swap & 5 & 80.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+Number / Date Shift & 4 & 100.0 & 100.0 & 100.0 & 75.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+Negation Flip & 8 & 75.0 & 100.0 & 87.5 & 87.5 & 87.5 & 100.0 & 100.0 & 100.0 & 87.5 & 100.0 & 100.0 & 100.0 & 100.0 & 87.5 & 100.0 & 100.0 & 87.5 & 100.0 \\
+Misattribution & 9 & 88.9 & 100.0 & 77.8 & 77.8 & 100.0 & 88.9 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 44.4 & 100.0 & 77.8 \\
+Register Shift & 8 & 75.0 & 100.0 & 87.5 & 100.0 & 100.0 & 87.5 & 100.0 & 100.0 & 100.0 & 75.0 & 100.0 & 62.5 & 62.5 & 100.0 & 87.5 & 0.0 & 100.0 & 62.5 \\
+Unsupported Addition & 8 & 75.0 & 87.5 & 87.5 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 87.5 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 \\
+Invented Causality & 6 & 66.7 & 66.7 & 50.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 83.3 & 100.0 & 83.3 \\
 \bottomrule
 \end{tabular}
-\caption{Unfaithfulness Detection Rates across Perturbation Types ($n=48$ unfaithful items in the candidate gold set). Under Condition $C2$, both Gemini and mDeBERTa-v3 detect $97.9\%$ of perturbations as a consequence of severe negative over-rejection (rejecting $>94\%$ of all items), which collapses faithful recall to $5.6\%$ and $8.3\%$ respectively. In contrast, under native Condition $C1$, both models maintain high discrimination while correctly recognizing truly faithful claims ($90.3\%$ and $63.9\%$ faithful recall).}
+\caption{Unfaithfulness Detection Rates (\%) across all 7 Perturbation Types ($n=48$ unfaithful items) under Native ($C1$), Raw MT ($C2$), and Post-Edited MT ($C3$).}
 \label{tab:perturbation_matrix}
-\end{table}
+\end{table*}

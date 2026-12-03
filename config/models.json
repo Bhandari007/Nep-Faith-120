@@ -24,13 +24,13 @@
     "arm_1_hhem": {
       "name": "HHEM-2.1-Open",
       "model_id": "vectara/hallucination_evaluation_model",
-      "revision": "main",
+      "revision": "8e4a2e6e96c708cc76c2344f7e4757df2515292c",
       "torch_dtype": "float16",
       "device": "cuda"
     },
-    "arm_2_bge_m3": {
-      "name": "BGE-M3",
-      "model_id": "BAAI/bge-m3",
+    "arm_2_labse": {
+      "name": "LaBSE",
+      "model_id": "sentence-transformers/LaBSE",
       "revision": "main",
       "torch_dtype": "float16",
       "device": "cuda"
